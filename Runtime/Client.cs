@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using Nox.CCK.Mods.Cores;
 using Nox.CCK.Mods.Events;
@@ -7,37 +8,35 @@ using Nox.CCK.Mods.Initializers;
 using Nox.CCK.Utils;
 using Nox.CCK.Worlds.CustomMenu;
 using Nox.UI;
-using Nox.Worlds;
+using Nox.UI.Declarative;
 using UnityEngine;
 
 namespace Nox.Worlds.Modules.Runtime {
 	/// <summary>
-	/// Client side of the custom menu page: adds the button of the current world in every menu and
-	/// creates the <see cref="CustomMenuPage"/> when the menu navigates to it.
+	/// Client side of the custom menu page: registers the document of the loaded world and notifies the
+	/// module when a menu shows or hides it.
 	/// </summary>
 	public class Client : IClientModInitializer {
-		/// <summary>Key of the page, navigated with the <c>menu_goto</c> event.</summary>
-		internal const string PageKey = "world.custom";
+		/// <summary>Path of the document the world provides.</summary>
+		internal const string PAGE_KEY = "world.custom";
 
 		/// <summary>Emitted when a menu shows the custom page (module <c>onMenuShown</c>).</summary>
-		internal const string ShownEvent = "world_custom_shown";
+		internal const string SHOWN_EVENT = "world_custom_shown";
 
 		/// <summary>Emitted when a menu hides the custom page (module <c>onMenuHidden</c>).</summary>
-		internal const string HiddenEvent = "world_custom_hidden";
+		internal const string HIDDEN_EVENT = "world_custom_hidden";
 
-		private const string MenuAddedEvent    = "menu_added";
-		private const string MenuRemovedEvent  = "menu_removed";
-		private const string MenuGotoEvent     = "menu_goto";
-		private const string SceneAddedEvent   = "session_scene_added";
-		private const string SceneRemovedEvent = "session_scene_removed";
+		private const string MENU_ADDED_EVENT    = "menu_added";
+		private const string MENU_REMOVED_EVENT  = "menu_removed";
+		private const string SCENE_ADDED_EVENT   = "session_scene_added";
+		private const string SCENE_REMOVED_EVENT = "session_scene_removed";
 
-		/// <summary>Part of the menu that receives the custom page button.</summary>
-		private const string NavigationPartKey = "applications";
-
-		/// <summary>Icon used when the module does not set one.</summary>
-		private const string DefaultIcon = "ui:icons/apps.png";
+		/// <summary>How often the shown state of the menus is checked.</summary>
+		private const int VISIBILITY_POLL_MS = 100;
 
 		internal static IClientModCoreAPI CoreAPI;
+
+		internal static Client Instance;
 
 		internal static IUiAPI UiAPI
 			=> CoreAPI?.ModAPI.GetMod("ui")?.GetInstance<IUiAPI>();
@@ -45,23 +44,19 @@ namespace Nox.Worlds.Modules.Runtime {
 		internal static void Emit(string eventName, params object[] data)
 			=> CoreAPI?.EventAPI.Emit(eventName, data);
 
-		private EventSubscription[] _events;
+		private EventSubscription[] _events = Array.Empty<EventSubscription>();
+		private uint[] _documents = Array.Empty<uint>();
 
 		/// <summary>Menus currently alive, in creation order.</summary>
 		private readonly List<IMenu> _menus = new();
 
-		/// <summary>
-		/// Ids of the menus whose parts are initialized: <c>Menu.Start</c> emits its first
-		/// <c>menu_goto</c> only once every part has its <c>menu</c> reference set. Before that,
-		/// adding an element yields one without icon/click.
-		/// </summary>
-		private readonly HashSet<int> _ready = new();
+		/// <summary>Ids of the menus currently showing the custom page.</summary>
+		private readonly HashSet<int> _shown = new();
 
-		/// <summary>Page key of the button added to each menu, so a world change can replace it.</summary>
-		private readonly Dictionary<int, string> _keys = new();
+		/// <summary>Module each shown menu displays, kept to notify it when it disappears.</summary>
+		private readonly Dictionary<int, CustomMenuModule> _shownModules = new();
 
-		/// <summary>Custom menu page created for each menu (several menus may show the page at once).</summary>
-		private readonly Dictionary<int, CustomMenuPage> _pages = new();
+		private CancellationTokenSource _watch;
 
 		/// <summary>
 		/// Module of the loaded world, resolved from the world scene descriptor when the scene is
@@ -70,7 +65,7 @@ namespace Nox.Worlds.Modules.Runtime {
 		private readonly Dictionary<int, CustomMenuModule> _modules = new();
 
 		/// <summary>Module of the main loaded scene, or <c>null</c> when the world has no custom menu.</summary>
-		private CustomMenuModule CurrentModule {
+		internal CustomMenuModule CurrentModule {
 			get {
 				var bestIndex = int.MaxValue;
 				CustomMenuModule module = null;
@@ -87,28 +82,45 @@ namespace Nox.Worlds.Modules.Runtime {
 		}
 
 		public void OnInitializeClient(IClientModCoreAPI api) {
-			CoreAPI = api;
+			CoreAPI  = api;
+			Instance = this;
+
 			_events = new[] {
-				api.EventAPI.Subscribe(MenuAddedEvent, OnMenuAdded),
-				api.EventAPI.Subscribe(MenuRemovedEvent, OnMenuRemoved),
-				api.EventAPI.Subscribe(MenuGotoEvent, OnMenuGoto),
-				api.EventAPI.Subscribe(SceneAddedEvent, OnSceneAdded),
-				api.EventAPI.Subscribe(SceneRemovedEvent, OnSceneRemoved),
+				api.EventAPI.Subscribe(MENU_ADDED_EVENT, OnMenuAdded),
+				api.EventAPI.Subscribe(MENU_REMOVED_EVENT, OnMenuRemoved),
+				api.EventAPI.Subscribe(SCENE_ADDED_EVENT, OnSceneAdded),
+				api.EventAPI.Subscribe(SCENE_REMOVED_EVENT, OnSceneRemoved),
 			};
+
+			var documents = UiAPI?.Documents;
+
+			if (documents != null)
+				_documents = new[] {
+					documents.Register(new DocumentGenerator(CustomMenuDocument.Create))
+				};
+
+			Watch();
 		}
 
 		public void OnDisposeClient() {
+			StopWatch();
+
+			foreach (var document in _documents)
+				UiAPI?.Documents?.Unregister(document);
+
+			_documents = Array.Empty<uint>();
+
 			if (CoreAPI != null)
 				foreach (var subscription in _events)
 					CoreAPI.EventAPI.Unsubscribe(subscription);
 
 			_events = Array.Empty<EventSubscription>();
 			_menus.Clear();
-			_ready.Clear();
-			_keys.Clear();
-			_pages.Clear();
+			_shown.Clear();
+			_shownModules.Clear();
 			_modules.Clear();
-			CoreAPI = null;
+			CoreAPI  = null;
+			Instance = null;
 		}
 
 		#region Module
@@ -123,7 +135,6 @@ namespace Nox.Worlds.Modules.Runtime {
 				return;
 
 			_modules[index] = ResolveModule(context);
-			RefreshButtons();
 		}
 
 		private void OnSceneRemoved(EventData context) {
@@ -131,7 +142,6 @@ namespace Nox.Worlds.Modules.Runtime {
 				return;
 
 			_modules.Remove(index);
-			RefreshButtons();
 		}
 
 		/// <summary>Module of the loaded scene: <c>session_scene_added</c> carries (session, index, descriptor, anchor).</summary>
@@ -147,15 +157,9 @@ namespace Nox.Worlds.Modules.Runtime {
 			return null;
 		}
 
-		private void RefreshButtons() {
-			foreach (var menu in _menus)
-				if (_ready.Contains(menu.Id))
-					EnsureButton(menu);
-		}
-
 		#endregion
 
-		#region Menu button
+		#region Menus
 
 		private void OnMenuAdded(EventData context) {
 			if (!context.TryGet(0, out IMenu menu) || menu == null)
@@ -167,89 +171,92 @@ namespace Nox.Worlds.Modules.Runtime {
 		private void OnMenuRemoved(EventData context) {
 			if (!context.TryGet(0, out IMenu menu) || menu == null)
 				return;
+
 			_menus.Remove(menu);
-			_ready.Remove(menu.Id);
-			_keys.Remove(menu.Id);
-			_pages.Remove(menu.Id);
-		}
-
-		/// <summary>
-		/// Adds (or removes) the custom menu page button in <paramref name="menu"/> depending on the
-		/// module of the loaded world. Does nothing when the button is already in the expected state.
-		/// </summary>
-		private void EnsureButton(IMenu menu) {
-			var module = CurrentModule;
-
-			if (module == null || !module.prefab) {
-				RemoveButton(menu);
-				return;
-			}
-
-			var part = menu.GetPart(NavigationPartKey);
-			if (part == null)
-				return;
-
-			if (_keys.TryGetValue(menu.Id, out var previous)) {
-				if (previous == PageKey)
-					return;
-				// The module was replaced: drop the button of the previous world first.
-				part.RemoveElement(previous);
-			}
-
-			_keys[menu.Id] = PageKey;
-
-			part.AddElement(
-				new NavigationData {
-					Key                = PageKey,
-					Action             = PageKey,
-					Icon               = DefaultIcon,
-					icon               = module.icon,
-					text               = module.label,
-					Flags              = NavigationFlags.Button,
-					ExecutionArguments = Array.Empty<object>(),
-					executionType      = NavigationExecution.Goto,
-				}
-			).Forget();
-		}
-
-		private void RemoveButton(IMenu menu) {
-			if (!_keys.TryGetValue(menu.Id, out var key))
-				return;
-			_keys.Remove(menu.Id);
-			menu.GetPart(NavigationPartKey)?.RemoveElement(key);
+			_shown.Remove(menu.Id);
+			_shownModules.Remove(menu.Id);
 		}
 
 		#endregion
 
-		#region Page
+		#region Visibility
 
-		private void OnMenuGoto(EventData context) {
-			if (!context.TryGet(0, out int menuId) || !context.TryGet(1, out string key))
+		/// <summary>
+		/// Watches the menus: a document has no visibility callback, so the shown state is the path of the
+		/// menu tab together with the menu being active. Only the menus showing the custom page run the
+		/// loop, and toggling a menu is user driven, so the cost is irrelevant.
+		/// </summary>
+		private void Watch() {
+			StopWatch();
+			_watch = new CancellationTokenSource();
+			WatchAsync(_watch.Token).Forget();
+		}
+
+		private async UniTaskVoid WatchAsync(CancellationToken token) {
+			try {
+				while (true) {
+					await UniTask.Delay(VISIBILITY_POLL_MS, cancellationToken: token);
+
+					foreach (var menu in _menus.ToArray())
+						Refresh(menu);
+				}
+			} catch (OperationCanceledException) {
+				// The mod is disposed.
+			}
+		}
+
+		private void Refresh(IMenu menu) {
+			var tabs = menu.Tabs;
+
+			if (tabs.Length == 0 || tabs[0].Context?.Path != PAGE_KEY) {
+				SetShown(menu, false);
 				return;
+			}
 
-			var menu = UiAPI?.Get<IMenu>(menuId);
-			if (menu == null)
+			if (!CurrentModule) {
+				// The world providing the page is gone: leave the page before it becomes inert.
+				SetShown(menu, false);
+				tabs[0].History.Back();
 				return;
+			}
 
-			// The first goto is emitted by Menu.Start once the parts are initialized.
-			if (_ready.Add(menuId) && !_menus.Contains(menu))
-				_menus.Add(menu);
-			EnsureButton(menu);
+			SetShown(menu, menu.Active);
+		}
 
-			if (!string.Equals(key, PageKey, StringComparison.Ordinal))
+		private void SetShown(IMenu menu, bool shown) {
+			if (_shown.Contains(menu.Id) == shown)
 				return;
 
 			var module = CurrentModule;
-			if (module == null)
+
+			if (shown) {
+				_shown.Add(menu.Id);
+				_shownModules[menu.Id] = module;
+			} else {
+				_shown.Remove(menu.Id);
+				_shownModules.Remove(menu.Id, out module);
+			}
+
+			if (module) {
+				if (shown)
+					module.onMenuShown?.Invoke();
+				else
+					module.onMenuHidden?.Invoke();
+			}
+
+			Emit(
+				shown ? SHOWN_EVENT : HIDDEN_EVENT,
+				module ? module.gameObject : null,
+				menu.Id
+			);
+		}
+
+		private void StopWatch() {
+			if (_watch == null)
 				return;
-
-			var arguments = context.Data != null && context.Data.Length > 2
-				? context.Data[2..]
-				: Array.Empty<object>();
-
-			var page = new CustomMenuPage(menuId, module, arguments);
-			_pages[menuId] = page;
-			UiAPI?.SendDisplay(menuId, page);
+			_watch.Cancel();
+			_watch.Dispose();
+			_watch = null;
 		}
 
 		#endregion

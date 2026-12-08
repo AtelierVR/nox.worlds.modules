@@ -17,10 +17,8 @@ MonoBehaviour:
     entries:
     - key: worlds.modules.custom_menu.inspector.title
       value: Custom Menu
-    - key: worlds.modules.custom_menu.inspector.warning_not_ugui
-      value: The page displays this prefab inside the menu, so a uGUI prefab (RectTransform) is expected.
-    - key: worlds.modules.custom_menu.inspector.warning_no_prefab
-      value: 'No menu prefab: the world does not provide a custom page, no button is added to the menu.'
+    - key: worlds.modules.custom_menu.inspector.warning_no_content
+      value: 'No content: override Content() in a world script to declare the page, otherwise no entry is added to the menu.'
     - key: worlds.modules.fell_in_void.inspector.title
       value: Fell In Void
     - key: worlds.modules.fell_in_void.inspector.threshold
@@ -67,10 +65,8 @@ MonoBehaviour:
       value: '{0} spawn(s) are under the fall threshold ({1}): players are respawned as soon as they spawn.'
     - key: worlds.modules.spawn.none
       value: 'No spawn configured: players spawn on the WorldDescriptor by default.'
-    - key: worlds.modules.custom_menu.not_ugui
-      value: '{0} custom menu prefab(s) are not uGUI prefabs (a RectTransform is expected): the page stays empty.'
-    - key: worlds.modules.custom_menu.no_prefab
-      value: 'The custom menu module has no prefab: no page is added to the player menu.'
+    - key: worlds.modules.custom_menu.no_content
+      value: 'The custom menu module declares no content (Content() is not overridden): no page is added to the player menu.'
     - key: worlds.modules.scenes.missing
       value: '{0} scene asset(s) of the scenes module are missing from the project.'
     - key: worlds.modules.shader_variants.none
@@ -81,10 +77,8 @@ MonoBehaviour:
     entries:
     - key: worlds.modules.custom_menu.inspector.title
       value: Menu personnalisé
-    - key: worlds.modules.custom_menu.inspector.warning_not_ugui
-      value: "La page affiche ce prefab dans le menu : un prefab uGUI (RectTransform) est attendu."
-    - key: worlds.modules.custom_menu.inspector.warning_no_prefab
-      value: "Aucun prefab de menu : le monde ne fournit pas de page personnalisée, aucun bouton n'est ajouté au menu."
+    - key: worlds.modules.custom_menu.inspector.warning_no_content
+      value: "Aucun contenu : surchargez Content() dans un script de monde pour déclarer la page, sinon aucune entrée n'est ajoutée au menu."
     - key: worlds.modules.fell_in_void.inspector.title
       value: Chute dans le vide
     - key: worlds.modules.fell_in_void.inspector.threshold
@@ -131,10 +125,8 @@ MonoBehaviour:
       value: "{0} spawn(s) sont sous le seuil de chute ({1}) : les joueurs sont respawnés dès leur apparition."
     - key: worlds.modules.spawn.none
       value: "Aucun spawn configuré : par défaut les joueurs apparaissent sur le WorldDescriptor."
-    - key: worlds.modules.custom_menu.not_ugui
-      value: "{0} prefab(s) de menu personnalisé ne sont pas des prefabs uGUI (un RectTransform est attendu) : la page reste vide."
-    - key: worlds.modules.custom_menu.no_prefab
-      value: "Le module de menu personnalisé n'a pas de prefab : aucune page n'est ajoutée au menu du joueur."
+    - key: worlds.modules.custom_menu.no_content
+      value: "Le module de menu personnalisé ne déclare aucun contenu (Content() n'est pas surchargé) : aucune page n'est ajoutée au menu du joueur."
     - key: worlds.modules.scenes.missing
       value: "{0} asset(s) de scène du module de scènes sont manquants dans le projet."
     - key: worlds.modules.shader_variants.none
