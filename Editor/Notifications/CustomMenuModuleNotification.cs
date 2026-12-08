@@ -5,20 +5,18 @@ using Nox.CCK.Worlds;
 using Nox.CCK.Worlds.CustomMenu;
 using Nox.Worlds.Runtime.Editor;
 using UnityEditor;
-using UnityEngine;
 
 namespace Nox.Editor.Worlds.Modules {
 	/// <summary>
-	/// Custom page of the player menu: without a prefab the module adds no page (info), and a prefab that
-	/// is not a uGUI one leaves the page empty (warning) — the menu displays it inside its own uGUI tree.
+	/// Custom page of the player menu: a module that does not override <see cref="CustomMenuModule.Content"/>
+	/// adds no page, so the world provides no custom menu entry (info).
 	/// <para>
 	/// <see cref="CustomMenuModule"/> is not an <c>IWorldModule</c> (the client resolves it from the world
 	/// anchor), so it is searched in the anchor subtree instead of the module list.
 	/// </para>
 	/// </summary>
 	public static class CustomMenuModuleNotification {
-		private const string NotUguiUid  = "worlds.modules.custom_menu.not_ugui";
-		private const string NoPrefabUid = "worlds.modules.custom_menu.no_prefab";
+		private const string NO_CONTENT_UID = "worlds.modules.custom_menu.no_content";
 
 		[InitializeOnLoadMethod]
 		private static void Initialize() {
@@ -33,33 +31,20 @@ namespace Nox.Editor.Worlds.Modules {
 		private static void Update(WorldDescriptor world) {
 			var modules = Find(world);
 			if (modules.Length == 0) {
-				WorldModuleNotification.Hide(NotUguiUid);
-				WorldModuleNotification.Hide(NoPrefabUid);
+				WorldModuleNotification.Hide(NO_CONTENT_UID);
 				return;
 			}
 
-			var notUgui = modules.Where(IsNotUgui).ToArray();
-			if (notUgui.Length > 0)
-				WorldModuleNotification.Show(
-					NotUguiUid,
-					AssetNotificationType.Warning,
-					"worlds.modules.custom_menu.not_ugui",
-					new object[] { notUgui.Length },
-					WorldModuleNotification.Select(notUgui[0])
-				);
+			if (modules.All(ProvidesContent))
+				WorldModuleNotification.Hide(NO_CONTENT_UID);
 			else
-				WorldModuleNotification.Hide(NotUguiUid);
-
-			if (modules.All(module => !module.prefab))
 				WorldModuleNotification.Show(
-					NoPrefabUid,
+					NO_CONTENT_UID,
 					AssetNotificationType.Info,
-					"worlds.modules.custom_menu.no_prefab",
+					"worlds.modules.custom_menu.no_content",
 					null,
-					WorldModuleNotification.Select(modules[0])
+					WorldModuleNotification.Select(modules.First(module => !ProvidesContent(module)))
 				);
-			else
-				WorldModuleNotification.Hide(NoPrefabUid);
 		}
 
 		private static CustomMenuModule[] Find(WorldDescriptor world)
@@ -67,8 +52,13 @@ namespace Nox.Editor.Worlds.Modules {
 				? world.Anchor.GetComponentsInChildren<CustomMenuModule>(true)
 				: Array.Empty<CustomMenuModule>();
 
-		/// <summary>A prefab without a <see cref="RectTransform"/> cannot be laid out inside the menu.</summary>
-		private static bool IsNotUgui(CustomMenuModule module)
-			=> module && module.prefab && !module.prefab.TryGetComponent<RectTransform>(out _);
+		/// <summary>Only a subclass declaring the declarative content provides a page.</summary>
+		internal static bool ProvidesContent(CustomMenuModule module) {
+			if (!module)
+				return false;
+
+			var method = module.GetType().GetMethod(nameof(CustomMenuModule.Content), Type.EmptyTypes);
+			return method != null && method.DeclaringType != typeof(CustomMenuModule);
+		}
 	}
 }

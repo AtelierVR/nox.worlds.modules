@@ -5,6 +5,7 @@
     "Nox.CCK.Assets",
     "Nox.Worlds",
     "Nox.CCK",
+    "Nox.CCK.UI",
     "UniTask"
   ],
   "includePlatforms": [],

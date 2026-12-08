@@ -1,7 +1,7 @@
 using Nox.CCK.Editor;
 using Nox.CCK.Worlds.CustomMenu;
+using Nox.Editor.Worlds.Modules;
 using Nox.Search;
-using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -38,7 +38,6 @@ namespace Nox.Editor.Worlds.CustomMenu {
 
 			// NOT InspectorElement(serializedObject): it creates a nested inspector that runs this very
 			// CustomEditor again (stack overflow). Each field is bound by name instead.
-			BindField(ui, nameof(CustomMenuModule.prefab));
 			BindField(ui, nameof(CustomMenuModule.label));
 			BindField(ui, nameof(CustomMenuModule.icon));
 			BindField(ui, nameof(CustomMenuModule.onMenuShown));
@@ -56,14 +55,8 @@ namespace Nox.Editor.Worlds.CustomMenu {
 		}
 
 		private void ShowWarning(VisualElement root) {
-			var prefab = Target.prefab;
-			if (prefab) {
-				if (!prefab.TryGetComponent<RectTransform>(out _))
-					ShowWarning(root, LangPrefix + ".warning_not_ugui");
-				return;
-			}
-
-			ShowWarning(root, LangPrefix + ".warning_no_prefab");
+			if (!CustomMenuModuleNotification.ProvidesContent(Target))
+				ShowWarning(root, LangPrefix + ".warning_no_content");
 		}
 
 		/// <summary>

@@ -7,6 +7,7 @@
     "Nox.CCK",
     "UniTask",
     "Nox.UI",
+    "Nox.CCK.UI",
     "Nox.CCK.Worlds.CustomMenu",
     "Nox.CCK.Worlds.FellInVoid",
     "Nox.CCK.Worlds.Spawns",
