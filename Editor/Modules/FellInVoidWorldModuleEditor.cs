@@ -1,7 +1,7 @@
 using Nox.CCK.Editor;
 using Nox.CCK.Language;
 using Nox.CCK.Worlds.FellInVoid;
-using Nox.Search;
+using Nox.CCK.Sources;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
