@@ -286,7 +286,7 @@ namespace Nox.CCK.Worlds.Entities {
 		private async UniTaskVoid Create(uint type) {
 			var spawner = _spawner;
 			if (spawner == null) {
-				Logger.LogWarning($"Cannot publish entity type {type}: the session has no spawner.", tag: nameof(EntityModule));
+				Logger.LogDebug($"Cannot publish entity type {type}: the session has no spawner.", tag: nameof(EntityModule));
 				return;
 			}
 
